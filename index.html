@@ -319,7 +319,7 @@ function viewHome(){
   h+='</div><a class="boss" href="#/quiz/final"><div class="t">🔥 Финальный босс — Итоговая сессия</div><div class="muted small">50 вопросов · 50 минут · без pinyin · Units 1–10, Student\'s Book + Workbook</div><div style="margin-top:8px">'+(S.best.final==null?'<span class="pill">не сдавал</span>':'<span class="pill '+cls(S.best.final)+'">лучший '+pct(S.best.final)+'</span>')+'</div></a>';
   h+='<div class="foot">'+UNITS.length+' юнитов · '+WORDS.length+' слов · '+QS.length+' вопросов + 140 предложений + генератор по словам · формат экзамена: A/B/C/D, без pinyin<br>Прогресс хранится на этом устройстве · работает без интернета<br><a href="#" id="reset" style="color:var(--dim)">сбросить прогресс</a></div>';
   $app.innerHTML=h;
-  var rs=document.getElementById('reset');rs.onclick=function(e){e.preventDefault();if(rs.dataset.a){S={best:{},tries:{},seen:{},hard:{},wrong:{},hist:[],hz:{},hzMiss:{},sd:{},sh:{},kai:S.kai,nopy:S.nopy,theme:S.theme};HZ=null;RD=null;persist();del(SK);viewHome();toast('Прогресс сброшен');}else{rs.dataset.a=1;rs.textContent='нажми ещё раз, чтобы сбросить';}};
+  var rs=document.getElementById('reset');rs.onclick=function(e){e.preventDefault();if(rs.dataset.a){S={best:{},tries:{},seen:{},hard:{},wrong:{},hist:[],hz:{},hzMiss:{},wk:{},wkMiss:{},sd:{},sh:{},kai:S.kai,nopy:S.nopy,theme:S.theme};HZ=null;RD=null;CD=null;persist();del(SK);viewHome();toast('Прогресс сброшен');}else{rs.dataset.a=1;rs.textContent='нажми ещё раз, чтобы сбросить';}};
   paintTop();
 }
 function bar(n,v){return '<div class="bar"><span>'+n+'</span><div class="t"><i style="width:'+v+'%"></i></div><b>'+pct(v)+'</b></div>';}
@@ -335,19 +335,60 @@ function viewUnit(u,tab,arg){
   var words=(U.words||[]);
   if(tab==='cards'){
     var f=arg||'all',list=words.filter(function(w){return f==='all'?true:f==='hard'?S.hard[w.h]:w.src===f.toUpperCase();});
+    var mode=S.cmode||'type';
     h+='<div class="filters">'+fl('all','Все ('+words.length+')')+fl('sb','Student\'s Book')+fl('wb','Workbook')+fl('hard','★ Сложные')+'</div>';
+    h+='<div class="filters"><button class="tbtn'+(mode==='type'?' on':'')+'" id="mtype">⌨️ Печатать перевод</button><button class="tbtn'+(mode==='look'?' on':'')+'" id="mlook">👀 Просто листать</button></div>';
     function fl(k,n){return '<a class="tbtn'+(f===k?' on':'')+'" style="text-decoration:none" href="#/u/'+u+'/cards/'+k+'">'+n+'</a>';}
-    if(!list.length){h+='<p class="muted">Здесь пусто.</p>';}
-    else{var i=Math.min(+(S['ci'+u+f]||0),list.length-1),w=list[i];
-      h+='<div class="fc" id="fc"><div class="muted small">'+(i+1)+' / '+list.length+srcPill(w)+'</div><div class="h hz">'+esc(w.h)+'</div><div id="back" style="display:none;width:100%"><div class="py">'+esc(w.p)+'</div><div class="ru">'+esc(w.ru)+'</div><div class="muted small">'+esc(w.pos||'')+(w.en?' · '+esc(w.en):'')+'</div>'+exHtml(w.ex)+'</div><div class="hint" id="hint">нажми, чтобы перевернуть</div></div>';
+    function bindMode(){document.getElementById('mtype').onclick=function(){S.cmode='type';CD=null;persist();viewUnit(u,'cards',f);};document.getElementById('mlook').onclick=function(){S.cmode='look';persist();viewUnit(u,'cards',f);};}
+    if(!list.length){h+='<p class="muted">Здесь пусто.</p>';$app.innerHTML=h;bindMode();paintTop();return;}
+    if(mode==='look'){
+      var i=Math.min(+(S['ci'+u+f]||0),list.length-1),w=list[i];
+      h+='<div class="fc" id="fc"><div class="muted small">'+(i+1)+' / '+list.length+srcPill(w)+'</div><div class="h hz">'+esc(w.h)+'</div><div id="back" style="display:none;width:100%">'+wordBack(w)+'</div><div class="hint" id="hint">нажми, чтобы перевернуть</div></div>';
       h+='<div class="fcnav"><button class="btn sec" id="prev">←</button><button class="btn '+(S.hard[w.h]?'':'ghost')+'" id="hardb">'+(S.hard[w.h]?'★ В сложных':'☆ В сложные')+'</button><button class="btn" id="next">Знаю →</button></div>';
-    }
-    $app.innerHTML=h;
-    if(list.length){var fc=document.getElementById('fc');fc.onclick=function(){var b=document.getElementById('back');var o=b.style.display==='none';b.style.display=o?'block':'none';document.getElementById('hint').style.display=o?'none':'block';S.seen[w.h]=1;persist();paintTop();};
+      $app.innerHTML=h;bindMode();
+      var fc=document.getElementById('fc');fc.onclick=function(){var b=document.getElementById('back');var o=b.style.display==='none';b.style.display=o?'block':'none';document.getElementById('hint').style.display=o?'none':'block';S.seen[w.h]=1;persist();paintTop();};
       function go(d){S['ci'+u+f]=(i+d+list.length)%list.length;S.seen[w.h]=1;persist();viewUnit(u,'cards',f);}
       document.getElementById('prev').onclick=function(){go(-1);};document.getElementById('next').onclick=function(){go(1);};
-      document.getElementById('hardb').onclick=function(){if(S.hard[w.h])delete S.hard[w.h];else S.hard[w.h]=1;persist();viewUnit(u,'cards',f);};}
-    paintTop();return;
+      document.getElementById('hardb').onclick=function(){if(S.hard[w.h])delete S.hard[w.h];else S.hard[w.h]=1;persist();viewUnit(u,'cards',f);};
+      paintTop();return;
+    }
+    /* type mode */
+    var key=u+'/'+f,hs=list.map(function(x){return x.h;});
+    if(!CD||CD.key!==key)CD={key:key,q:cdDeck(hs,false),state:null,ans:''};
+    var learned=hs.filter(function(x){return S.wk[x];}).length;
+    h+='<div class="qhead"><span>Выучено: <b>'+learned+' / '+hs.length+'</b></span><span>в колоде: '+CD.q.length+'</span></div><div class="qprog"><i style="width:'+(learned/hs.length*100)+'%"></i></div>';
+    if(!CD.q.length&&!CD.state){
+      h+='<div class="block" style="text-align:center"><div class="hz" style="font-size:48px">好！</div><p>'+(learned===hs.length?'Все слова выучены.':'Колода пройдена.')+'</p><div class="btns" style="justify-content:center"><button class="btn" id="cdall">↻ Прогнать все заново</button><a class="btn sec" href="#/u/'+u+'/test">Тест юнита</a></div></div>';
+      $app.innerHTML=h;bindMode();document.getElementById('cdall').onclick=function(){CD.q=cdDeck(hs,true);CD.state=null;viewUnit(u,'cards',f);};paintTop();return;
+    }
+    var cur=CD.state?CD.cur:CD.q[0],W=list.filter(function(x){return x.h===cur;})[0];
+    h+='<div class="fc" style="cursor:default;min-height:200px"><div class="muted small">'+srcPill(W)+'</div><div class="h hz" style="font-size:80px">'+esc(W.h)+'</div>';
+    if(CD.state){var ok=CD.state==='ok';
+      h+=wordBack(W)+'</div>';
+      h+='<div class="fb '+(ok?'ok':'no')+'"><div class="v">'+(ok?'✓ Верно':CD.state==='skip'?'Запомни — карточка вернётся через 3–4 шага':'✗ Неверно — вернётся через 3–4 шага')+'</div>'+(CD.ans?'<div>Твой ответ: <b>'+esc(CD.ans)+'</b></div>':'')+(ok?'':'<button class="btn ghost" id="cdmine" style="margin-top:8px">Я ответил правильно, засчитать</button>')+'</div>';
+      h+='<div class="sticky"><button class="btn '+(S.hard[W.h]?'':'ghost')+'" id="hardb">'+(S.hard[W.h]?'★':'☆')+'</button><button class="btn" id="hznext">Дальше → <span class="small">(Enter)</span></button></div>';
+    } else {
+      h+='<div class="hint">напиши перевод по-русски</div></div>';
+      h+='<input id="cdin" class="tin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="перевод… и Enter" enterkeyhint="done">';
+      h+='<div class="sticky"><button class="btn" id="cdok">Проверить</button><button class="btn sec" id="cdskip">Не знаю / Показать</button></div>';
+    }
+    $app.innerHTML=h;bindMode();paintTop();
+    function answer(kind){CD.state=kind;var c=CD.q.shift();
+      if(kind==='ok'){S.wk[c]=1;}else{delete S.wk[c];S.wkMiss[c]=(S.wkMiss[c]||0)+1;var pos=Math.min(CD.q.length,3+Math.floor(Math.random()*2));CD.q.splice(pos,0,c);}
+      S.seen[c]=1;CD.cur=c;persist();viewUnit(u,'cards',f);}
+    var inp=document.getElementById('cdin');
+    if(inp){inp.focus();
+      var gochk=function(){var v=inp.value;if(!norm(v)){inp.focus();return;}CD.ans=v;answer(fuzzy(v,[W.ru])?'ok':'bad');};
+      inp.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();gochk();}};
+      document.getElementById('cdok').onclick=gochk;
+      document.getElementById('cdskip').onclick=function(){CD.ans='';answer('skip');};
+    } else {
+      var nx=document.getElementById('hznext');nx.focus();
+      nx.onclick=function(){CD.state=null;CD.ans='';viewUnit(u,'cards',f);};
+      document.getElementById('hardb').onclick=function(){if(S.hard[W.h])delete S.hard[W.h];else S.hard[W.h]=1;persist();viewUnit(u,'cards',f);};
+      var mine=document.getElementById('cdmine');if(mine)mine.onclick=function(){var i=CD.q.lastIndexOf(CD.cur);if(i>=0)CD.q.splice(i,1);S.wk[CD.cur]=1;CD.state='ok';persist();viewUnit(u,'cards',f);};
+    }
+    return;
   }
   if(tab==='words'){
     ['SB','WB','PN'].forEach(function(src){var l=words.filter(function(w){return (w.src||'SB')===src;});if(!l.length)return;
@@ -388,7 +429,7 @@ function viewHard(){
 /* ===== single hanzi drill ===== */
 var CHARS=(window.CHARS||[]),CB={};CHARS.forEach(function(c){CB[c.c]=c;});
 var SENTS=[];(window.SENT||[]).forEach(function(s){(s.sentences||[]).forEach(function(x,i){x.id='S'+s.unit+'-'+i;x.u=s.unit;SENTS.push(x);});});
-if(!S.hz)S.hz={};if(!S.hzMiss)S.hzMiss={};if(!S.sd)S.sd={};if(!S.sh)S.sh={};
+if(!S.hz)S.hz={};if(!S.wk)S.wk={};if(!S.wkMiss)S.wkMiss={};if(!S.hzMiss)S.hzMiss={};if(!S.sd)S.sd={};if(!S.sh)S.sh={};
 function charUnit(c){var u=99;WORDS.forEach(function(w){if(w.src!=='PN'&&w.h.indexOf(c)>=0&&w.u<u)u=w.u;});return u;}
 CHARS.forEach(function(c){c.u=charUnit(c.c);});
 function unitChars(u){var seen={},out=[];(UB[u].words||[]).forEach(function(w){if(w.src==='PN')return;for(var i=0;i<w.h.length;i++){var ch=w.h[i];if(CB[ch]&&!seen[ch]){seen[ch]=1;out.push(ch);}}});return out;}
@@ -407,6 +448,11 @@ function fuzzy(ans,list){
     if(t.length>=3&&aw.some(function(w){return w===t||(t.length>=5&&lev(w,t)<=1);}))return true;
     return false;});
 }
+var CD=null;
+function cdDeck(list,all){var l=all?list.slice():list.filter(function(c){return !S.wk[c];});l=shuffle(l);l.sort(function(a,b){return (S.wkMiss[b]||0)-(S.wkMiss[a]||0);});return l;}
+function wordAssoc(w){var seen={},out=[];for(var i=0;i<w.h.length;i++){var ch=w.h[i];if(seen[ch])continue;seen[ch]=1;var C=CB[ch];if(C&&C.mn)out.push('<b class="hz" style="font-size:20px">'+esc(ch)+'</b> '+esc(C.ru[0]||'')+' — '+esc(C.mn));}
+  return out.length?'<div class="rule" style="text-align:left">💡 <b>Ассоциация</b><br>'+out.join('<br>')+'</div>':'';}
+function wordBack(w){return '<div class="ru" style="font-size:22px;margin-top:6px">'+esc(w.ru)+'</div>'+(S.nopy?'':'<div class="py">'+esc(w.p)+'</div>')+wordAssoc(w)+exHtml(w.ex);}
 var HZ=null;
 function hzDeck(list,all){var l=all?list:list.filter(function(c){return !S.hz[c];});l=shuffle(l);l.sort(function(a,b){return (S.hzMiss[b]||0)-(S.hzMiss[a]||0);});return l;}
 function viewHanzi(scope){
