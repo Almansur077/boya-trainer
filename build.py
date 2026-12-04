@@ -27,10 +27,17 @@ for f in sorted(glob.glob('data/S*.json')):
         if ''.join(t['w'] for t in x['tokens'])!=x['zh']: errs.append(f'{f} #{i} tokens')
         if not(x.get('ru') and x.get('p')): errs.append(f'{f} #{i} fields')
     sents.append(d)
+picks=[]
+for f in sorted(glob.glob('data/P*.json')):
+    d=json.load(open(f,encoding='utf-8'))
+    for i,q in enumerate(d['questions']):
+        o=q.get('options',[]);a=q.get('answer')
+        if q.get('type')!='pick' or len(o)!=4 or len(set(o))!=4 or not isinstance(a,int) or not 0<=a<4: errs.append(f'{f} #{i} bad pick')
+    picks.append(d)
 J=lambda o:json.dumps(o,ensure_ascii=False,separators=(',',':'))
-js='window.UNITS='+J(units)+';\nwindow.CHARS='+J(chars)+';\nwindow.SENT='+J(sents)+';\n'
+js='window.UNITS='+J(units)+';\nwindow.CHARS='+J(chars)+';\nwindow.SENT='+J(sents)+';\nwindow.PICK='+J(picks)+';\n'
 open('data.js','w',encoding='utf-8').write(js)
 ver=hashlib.md5((js+open('index.html').read()).encode()).hexdigest()[:8]
 sw=open('sw.js').read(); open('sw.js','w').write(re.sub(r"var V = 'boya-[^']*';",f"var V = 'boya-{ver}';",sw))
-print(len(chars),'chars',sum(len(x['sentences']) for x in sents),'sents',len(units),'units',sum(len(u['words']) for u in units),'words',sum(len(u['questions']) for u in units),'questions',len(js)//1024,'KB',ver)
+print(sum(len(x['questions']) for x in picks),'picks',len(chars),'chars',sum(len(x['sentences']) for x in sents),'sents',len(units),'units',sum(len(u['words']) for u in units),'words',sum(len(u['questions']) for u in units),'questions',len(js)//1024,'KB',ver)
 sys.exit(1 if errs else 0)

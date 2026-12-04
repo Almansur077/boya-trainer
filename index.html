@@ -191,7 +191,10 @@ var UNITS=(window.UNITS||[]).slice().sort(function(a,b){return a.unit-b.unit;});
 var UB={};UNITS.forEach(function(u){UB[u.unit]=u;});
 var WORDS=[],WB={};
 UNITS.forEach(function(u){(u.words||[]).forEach(function(w){w.u=u.unit;if(!WB[w.h]){WB[w.h]=w;WORDS.push(w);}});});
-var QS=[];UNITS.forEach(function(u){(u.questions||[]).forEach(function(q,i){q.qid='U'+u.unit+'-'+i;q.u=u.unit;QS.push(q);});});
+function perms(tokens,correct){var out=[],tries=0;while(out.length<3&&tries<200){tries++;var t=shuffle(tokens.slice()).join('');if(t!==correct&&out.indexOf(t)<0)out.push(t);}return out;}
+function orderToPick(q){var c=q.tokens.join('');var d=perms(q.tokens,c);if(d.length<3)return null;var o=shuffle([c].concat(d));return{type:'pick',ru:q.ru,options:o,answer:o.indexOf(c),explain:q.explain||'Порядок слов: подлежащее → время/место → сказуемое → дополнение.'};}
+var QS=[];UNITS.forEach(function(u){(u.questions||[]).forEach(function(q,i){if(q.type==='pinyin')return;if(q.type==='order'){q=orderToPick(q);if(!q)return;}q.qid='U'+u.unit+'-'+i;q.u=u.unit;QS.push(q);});});
+(window.PICK||[]).forEach(function(P){(P.questions||[]).forEach(function(q,i){q.qid='P'+P.unit+'-'+i;q.u=P.unit;QS.push(q);});});
 var QB={};QS.forEach(function(q){QB[q.qid]=q;});
 
 /* storage */
@@ -236,6 +239,7 @@ function toneRules(h,p){
 
 /* settings */
 var root=document.documentElement;
+if(!S.v2){S.v2=1;S.nopy=true;try{save(KEY,S);}catch(e){}}
 function applySettings(){
   if(S.theme)root.setAttribute('data-theme',S.theme);else root.removeAttribute('data-theme');
   document.body.classList.toggle('kai',!!S.kai);
@@ -264,24 +268,27 @@ function genFor(words,n,pool){
   var out=[],ws=shuffle(words);
   // hard words first
   ws.sort(function(a,b){return (S.hard[b.h]?1:0)-(S.hard[a.h]?1:0);});
-  for(var i=0;i<ws.length&&out.length<n;i++){var w=ws[i],r=Math.random(),q=r<.4?genPinyin(w):r<.7?genMeaning(w,pool):genReverse(w,pool);if(!q)q=genMeaning(w,pool);if(q)out.push(q);}
+  for(var i=0;i<ws.length&&out.length<n;i++){var w=ws[i],r=Math.random(),q=r<.8?genMeaning(w,pool):genReverse(w,pool);if(!q)q=genMeaning(w,pool);if(q)out.push(q);}
   return out;
 }
+function genSent(units,n){var src=SENTS.filter(function(s){return units.indexOf(s.u)>=0;});src=shuffle(src);src.sort(function(a,b){return (S.sh[b.id]?1:0)-(S.sh[a.id]?1:0);});
+  return src.slice(0,n).map(function(s){var near=shuffle(SENTS.filter(function(x){return x.id!==s.id&&x.ru!==s.ru&&Math.abs(x.u-s.u)<=1;}));var d=near.slice(0,3).map(function(x){return x.ru;});var o=shuffle([s.ru].concat(d));return{type:'sent',zh:s.zh,p:s.p,sid:s.id,options:o,answer:o.indexOf(s.ru),explain:'',auto:1,qid:'S:'+s.id,u:s.u};});}
+function unitQs(u){return QS.filter(function(q){return q.u===u;});}
 function defQuiz(key){
   var p=key.split(':'),t=p[0];
   if(t==='unit'){var u=+p[1],U=UB[u];if(!U)return null;var pool=poolWords(range(1,u));
-    var qs=(U.questions||[]).slice().concat(genFor(poolWords([u]),5,pool));
+    var qs=unitQs(u).concat(genSent([u],6)).concat(genFor(poolWords([u]),5,pool));
     return{title:'Тест · Unit '+u+' '+U.title_zh,qs:shuffle(qs),mode:'practice',back:'#/u/'+u};}
   if(t==='cum'){var n=+p[1];if(!UB[n])return null;var units=range(1,n),pool2=poolWords(units);
-    var cur=shuffle(UB[n].questions||[]).slice(0,6);
+    var cur=shuffle(unitQs(n)).slice(0,6);
     var old=QS.filter(function(q){return q.u<n;});old.sort(function(a,b){return (S.wrong[b.qid]||0)-(S.wrong[a.qid]||0)+Math.random()-.5;});
-    var qs2=cur.concat(old.slice(0,8)).concat(genFor(pool2,8,pool2));
+    var qs2=cur.concat(old.slice(0,6)).concat(genSent(units,5)).concat(genFor(pool2,5,pool2));
     return{title:'Накопительный · Units 1–'+n,qs:shuffle(qs2),mode:'practice',back:'#/'};}
-  if(t==='final'){var all=poolWords(range(1,10));var crafted=[];UNITS.forEach(function(U){crafted=crafted.concat(shuffle(U.questions||[]).slice(0,3));});
-    var qs3=shuffle(crafted).slice(0,30).concat(genFor(all,20,all));
+  if(t==='final'){var all=poolWords(range(1,10));var crafted=[];UNITS.forEach(function(U){crafted=crafted.concat(shuffle(unitQs(U.unit)).slice(0,3));});
+    var qs3=shuffle(crafted).slice(0,23).concat(genSent(range(1,10),15)).concat(genFor(all,12,all));
     return{title:'Итоговая сессия · Units 1–10',qs:shuffle(qs3),mode:'exam',time:50*60,nopy:true,back:'#/'};}
   if(t==='hard'){var hw=WORDS.filter(function(w){return S.hard[w.h];});var wq=Object.keys(S.wrong).filter(function(k){return QB[k];}).map(function(k){return QB[k];});
-    var allp=poolWords(range(1,10));var qs4=shuffle(wq).slice(0,12).concat(genFor(hw,Math.min(12,hw.length),allp.length?allp:hw));
+    var allp=poolWords(range(1,10));var shs=SENTS.filter(function(x){return S.sh[x.id];}).map(function(x){return x.u;});var qs4=shuffle(wq).slice(0,12).concat(genFor(hw,Math.min(12,hw.length),allp.length?allp:hw)).concat(shs.length?genSent(shs,Math.min(8,shs.length)).filter(function(q){return S.sh[q.sid];}):[]);
     if(!qs4.length)return null;return{title:'Работа над ошибками',qs:shuffle(qs4),mode:'practice',back:'#/hard'};}
   return null;
 }
@@ -310,7 +317,7 @@ function viewHome(){
     if(U.unit>=2){var k='cum:'+U.unit,cb=S.best[k];h+='<a class="cum" href="#/quiz/'+k+'"><span><b>Накопительный тест</b> · Units 1–'+U.unit+' · 22 вопроса</span>'+(cb==null?'<span class="pill">—</span>':'<span class="pill '+cls(cb)+'">'+pct(cb)+'</span>')+'</a>';}
   });
   h+='</div><a class="boss" href="#/quiz/final"><div class="t">🔥 Финальный босс — Итоговая сессия</div><div class="muted small">50 вопросов · 50 минут · без pinyin · Units 1–10, Student\'s Book + Workbook</div><div style="margin-top:8px">'+(S.best.final==null?'<span class="pill">не сдавал</span>':'<span class="pill '+cls(S.best.final)+'">лучший '+pct(S.best.final)+'</span>')+'</div></a>';
-  h+='<div class="foot">'+UNITS.length+' юнитов · '+WORDS.length+' слов · '+QS.length+' авторских вопросов + генератор по словам<br>Прогресс хранится на этом устройстве · работает без интернета<br><a href="#" id="reset" style="color:var(--dim)">сбросить прогресс</a></div>';
+  h+='<div class="foot">'+UNITS.length+' юнитов · '+WORDS.length+' слов · '+QS.length+' вопросов + 140 предложений + генератор по словам · формат экзамена: A/B/C/D, без pinyin<br>Прогресс хранится на этом устройстве · работает без интернета<br><a href="#" id="reset" style="color:var(--dim)">сбросить прогресс</a></div>';
   $app.innerHTML=h;
   var rs=document.getElementById('reset');rs.onclick=function(e){e.preventDefault();if(rs.dataset.a){S={best:{},tries:{},seen:{},hard:{},wrong:{},hist:[],hz:{},hzMiss:{},sd:{},sh:{},kai:S.kai,nopy:S.nopy,theme:S.theme};HZ=null;RD=null;persist();del(SK);viewHome();toast('Прогресс сброшен');}else{rs.dataset.a=1;rs.textContent='нажми ещё раз, чтобы сбросить';}};
   paintTop();
@@ -359,7 +366,7 @@ function viewUnit(u,tab,arg){
     tw.forEach(function(p){h+='<div class="block"><div style="display:flex;gap:18px;align-items:center"><span class="hz" style="font-size:44px">'+esc(p[0])+'</span><span class="muted">vs</span><span class="hz" style="font-size:44px">'+esc(p[1])+'</span><span class="pill" style="margin-left:auto">U'+p[3]+'</span></div><div>'+md(p[2])+'</div></div>';});
   } else {
     var b=S.best['unit:'+u];
-    h+='<div class="block"><h3>Тест Unit '+u+'</h3><p class="muted">'+(U.questions||[]).length+' авторских вопросов + 5 по словарю: pinyin с ловушками на тоны, перевод, сборка предложений, вставка частиц и счётных слов, иероглифы-близнецы. После каждого ответа — разбор.</p>'+(b!=null?'<span class="pill '+cls(b)+'">лучший '+pct(b)+'</span>':'')+'<div class="btns"><a class="btn" href="#/quiz/unit:'+u+'">▶ Начать</a></div></div>';
+    h+='<div class="block"><h3>Тест Unit '+u+'</h3><p class="muted">'+(unitQs(u).length+11)+' вопросов в формате экзамена (A/B/C/D, только иероглифы): что значит слово, что значит предложение, выбери правильное предложение, вставь частицу, иероглифы-близнецы. После каждого ответа — разбор.</p>'+(b!=null?'<span class="pill '+cls(b)+'">лучший '+pct(b)+'</span>':'')+'<div class="btns"><a class="btn" href="#/quiz/unit:'+u+'">▶ Начать</a></div></div>';
     if(u>=2)h+='<div class="block"><h3>Накопительный Units 1–'+u+'</h3><p class="muted">Новый юнит + самые сложные из старых.</p><div class="btns"><a class="btn ghost" href="#/quiz/cum:'+u+'">▶ Накопительный</a></div></div>';
   }
   h+='<div class="sticky">'+(UB[u-1]?'<a class="btn sec" href="#/u/'+(u-1)+'">← U'+(u-1)+'</a>':'')+(tab!=='test'?'<a class="btn" href="#/quiz/unit:'+u+'">Тест</a>':'')+(UB[u+1]?'<a class="btn sec" href="#/u/'+(u+1)+'">U'+(u+1)+' →</a>':'')+'</div>';
@@ -483,7 +490,7 @@ function newSess(key){var d=defQuiz(key);if(!d)return null;
     items:d.qs.map(function(q){var it={q:q,ans:null,checked:false,score:null};if(q.type==='order')it.pool=shuffle(q.tokens.map(function(_,i){return i;}));return it;})};}
 function grade(it){var q=it.q;if(it.ans==null)return 0;if(q.type==='order'){return it.ans.map(function(i){return q.tokens[i];}).join('')===q.tokens.join('')?1:0;}return it.ans===q.answer?1:0;}
 function answered(it){return it.q.type==='order'?(it.ans&&it.ans.length===it.q.tokens.length):it.ans!=null;}
-function track(it){var q=it.q;if(q.auto){var w=WB[q.h]||WORDS.filter(function(x){return x.h===(q.options[q.answer]);})[0];if(w&&it.score<1)S.hard[w.h]=1;return;}if(it.score<1)S.wrong[q.qid]=(S.wrong[q.qid]||0)+1;else if(S.wrong[q.qid])delete S.wrong[q.qid];}
+function track(it){var q=it.q;if(q.type==='sent'){if(it.score<1)S.sh[q.sid]=(S.sh[q.sid]||0)+1;else delete S.sh[q.sid];return;}if(q.auto){var w=WB[q.h]||WORDS.filter(function(x){return x.h===(q.options[q.answer]);})[0];if(w&&it.score<1)S.hard[w.h]=1;return;}if(it.score<1)S.wrong[q.qid]=(S.wrong[q.qid]||0)+1;else if(S.wrong[q.qid])delete S.wrong[q.qid];}
 function saveSess(){var c=JSON.parse(JSON.stringify(Q));save(SK,c);}
 function startQuiz(key){
   stopT();var sv=load(SK,null);
@@ -493,7 +500,7 @@ function startQuiz(key){
   saveSess();renderQ();
   if(Q.mode==='exam'&&Q.time){timerI=setInterval(function(){var l=Q.time-(Date.now()-Q.start)/1000,e=document.getElementById('timer');if(e){e.textContent='⏱ '+fmt(l);e.classList.toggle('low',l<300);}if(l<=0){toast('Время вышло');finish();}},1000);}
 }
-var KIND={pinyin:'Выбери правильный pinyin',meaning:'Что это значит?',reverse:'Найди иероглифы',order:'Собери предложение',fill:'Вставь пропущенное',twin:'Битва близнецов'};
+var KIND={pick:'Выбери правильное предложение',sent:'Что значит предложение?',pinyin:'Выбери правильный pinyin',meaning:'Что это значит?',reverse:'Найди иероглифы',order:'Собери предложение',fill:'Вставь пропущенное',twin:'Битва близнецов'};
 function renderQ(){
   var it=Q.items[Q.i],q=it.q,exam=Q.mode==='exam',lock=!exam&&it.checked;
   var dn=Q.items.filter(function(x){return exam?answered(x):x.checked;}).length;
@@ -503,14 +510,16 @@ function renderQ(){
   if(q.type==='pinyin'||q.type==='meaning'){h+='<div class="qbig hz">'+esc(q.h)+'</div>';}
   if(q.type==='reverse'){h+='<div class="qtext">'+esc(q.ru)+'</div><div class="qpy">'+esc(q.p)+'</div>';}
   if(q.type==='twin'){h+='<div class="qtext">'+esc(q.q)+'</div>';}
+  if(q.type==='sent'){h+='<div class="qzh hz" style="font-size:30px;line-height:1.5">'+esc(q.zh)+'</div>';}
+  if(q.type==='pick'){h+='<div class="qru hideable muted">'+esc(q.ru||'')+'</div>';}
   if(q.type==='fill'){h+='<div class="qzh hz">'+esc(q.zh).replace('___','<span style="color:var(--acc)">＿＿</span>')+'</div><div class="qpy">'+esc(q.p||'')+'</div><div class="qru hideable">'+esc(q.ru||'')+'</div>';}
   if(q.type==='order'){h+='<div class="qtext">'+esc(q.ru)+'</div>';
     var sel=it.ans||[];var st=lock?(it.score>=1?' ok':' no'):'';
     h+='<div class="build'+st+'" id="build">'+(sel.length?sel.map(function(ti,k){return '<button class="tok hz" data-b="'+k+'"'+(lock?' disabled':'')+'>'+esc(q.tokens[ti])+'</button>';}).join(''):'<span class="muted small">нажимай на иероглифы ниже по порядку</span>')+'</div>';
     h+='<div class="pool">'+it.pool.map(function(ti){return '<button class="tok hz'+(sel.indexOf(ti)>=0?' used':'')+'" data-t="'+ti+'"'+(lock?' disabled':'')+'>'+esc(q.tokens[ti])+'</button>';}).join('')+'</div>';
   } else {
-    var hzOpts=q.type==='reverse'||q.type==='twin'||(q.type==='fill');
-    h+='<div class="opts two">'+q.options.map(function(o,k){var c='';if(lock){if(k===q.answer)c=' right';else if(it.ans===k)c=' wrong';}else if(it.ans===k)c=' sel';
+    var hzOpts=q.type==='reverse'||q.type==='twin'||q.type==='fill'||q.type==='pick';
+    h+='<div class="opts'+(q.type==='sent'||q.type==='pick'?'':' two')+'">'+q.options.map(function(o,k){var c='';if(lock){if(k===q.answer)c=' right';else if(it.ans===k)c=' wrong';}else if(it.ans===k)c=' sel';
       return '<button class="opt'+c+'" data-o="'+k+'"'+(lock?' disabled':'')+'><span class="k">'+(k+1)+'</span><span class="v'+(hzOpts?' hzv hz':'')+'">'+esc(o)+'</span></button>';}).join('')+'</div>';
   }
   if(lock)h+=fbHtml(it);
@@ -527,6 +536,8 @@ function fbHtml(it){
   var q=it.q,ok=it.score>=1,h='<div class="fb '+(ok?'ok':'no')+'"><div class="v">'+(ok?'✓ Верно':'✗ Неверно')+'</div>';
   if(q.type==='order'){h+='<div class="ans hz">'+esc(q.tokens.join(''))+'</div><div class="tsk-py qpy">'+esc(q.p||'')+'</div>';}
   else if(!ok){h+='<div>Правильно: <span class="'+(q.type==='meaning'?'':'hz')+'" style="font-size:20px;font-weight:600">'+esc(q.options[q.answer])+'</span></div>';}
+  if(q.type==='pick')h+='<div class="rule"><span class="hz" style="font-size:20px">'+esc(q.options[q.answer])+'</span><br>'+esc(q.ru||'')+'</div>';
+  if(q.type==='sent')h+='<div class="rule"><span class="hz" style="font-size:20px">'+esc(q.zh)+'</span><div class="tsk-py qpy">'+esc(q.p||'')+'</div>'+esc(q.options[q.answer])+'</div>';
   if(q.explain)h+='<div style="margin-top:6px">'+md(q.explain)+'</div>';
   var w=q.h?WB[q.h]:(q.type==='reverse'?WB[q.options[q.answer]]:null);
   if(w&&(q.type==='pinyin'||q.type==='meaning'||q.type==='reverse')){
@@ -564,10 +575,10 @@ function finish(){
   var right=Q.items.filter(function(it){return it.score>=1;}).length;
   var h='<div class="crumbs"><a href="'+Q.back+'">← назад</a> · '+esc(Q.title)+'</div><div class="result"><div class="score '+cls(sc)+'-c">'+sc+'%</div><p>'+right+' из '+Q.items.length+' верно · '+fmt((Date.now()-Q.start)/1000)+'</p><p class="muted">'+(sc>=90?'Отлично! 太好了！':sc>=70?'Хорошо. Разбери ошибки ниже и пройди ещё раз.':'Повтори карточки и грамматику, затем пересдай — вопросы перемешаются.')+'</p><div class="btns" style="justify-content:center"><a class="btn" href="#/quiz/'+Q.key+'" id="again">↻ Ещё раз</a><a class="btn sec" href="'+Q.back+'">Назад</a></div></div><h2>Разбор</h2>';
   Q.items.forEach(function(it,k){var q=it.q,ok=it.score>=1;
-    var qt=q.type==='order'?esc(q.ru):q.type==='fill'?'<span class="hz">'+esc(q.zh)+'</span>':q.type==='twin'?esc(q.q):q.type==='reverse'?esc(q.ru):'<span class="hz" style="font-size:24px">'+esc(q.h)+'</span> — '+KIND[q.type];
+    var qt=q.type==='sent'?'<span class="hz">'+esc(q.zh)+'</span>':q.type==='pick'?KIND.pick+(q.ru?' · '+esc(q.ru):''):q.type==='order'?esc(q.ru):q.type==='fill'?'<span class="hz">'+esc(q.zh)+'</span>':q.type==='twin'?esc(q.q):q.type==='reverse'?esc(q.ru):'<span class="hz" style="font-size:24px">'+esc(q.h)+'</span> — '+KIND[q.type];
     var mine=q.type==='order'?(it.ans||[]).map(function(i){return q.tokens[i];}).join(''):it.ans==null?'—':q.options[it.ans];
-    var corr=q.type==='order'?q.tokens.join(''):q.options[q.answer];
-    h+='<div class="rv'+(ok?'':' no')+'"><div class="muted small">'+(k+1)+' · U'+q.u+'</div><div>'+qt+'</div><div style="margin-top:4px">'+(ok?'<span class="ok-c">✓ <span class="hz">'+esc(corr)+'</span></span>':'<span class="bad-c">✗ <span class="hz">'+esc(mine||'—')+'</span></span> → <span class="ok-c hz">'+esc(corr)+'</span>')+'</div>'+(!ok&&q.explain?'<div class="e">'+md(q.explain)+'</div>':'')+'</div>';});
+    var corr=q.type==='order'?q.tokens.join(''):q.options[q.answer];var ruA=q.type==='sent'||q.type==='meaning';
+    h+='<div class="rv'+(ok?'':' no')+'"><div class="muted small">'+(k+1)+' · U'+q.u+'</div><div>'+qt+'</div><div style="margin-top:4px">'+(ok?'<span class="ok-c">✓ <span class="'+(ruA?'':'hz')+'">'+esc(corr)+'</span></span>':'<span class="bad-c">✗ <span class="'+(ruA?'':'hz')+'">'+esc(mine||'—')+'</span></span> → <span class="ok-c '+(ruA?'':'hz')+'">'+esc(corr)+'</span>')+'</div>'+(!ok&&q.explain?'<div class="e">'+md(q.explain)+'</div>':'')+'</div>';});
   $app.innerHTML=h;
   document.getElementById('again').onclick=function(e){e.preventDefault();startQuiz(Q.key);history.replaceState(null,'','#/quiz/'+Q.key);};
   window.scrollTo(0,0);paintTop();

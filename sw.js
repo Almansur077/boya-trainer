@@ -1,5 +1,5 @@
 /* offline cache: app works without internet after first open */
-var V = 'boya-a64ee0c7';
+var V = 'boya-4b4a443a';
 var FILES = ['./', 'index.html', 'data.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
